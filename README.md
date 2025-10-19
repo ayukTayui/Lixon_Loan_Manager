@@ -18,4 +18,4 @@ Here's a quick timeline of your development journey:
 - **Oct 17**: Added debtor profile views and management features
 - **Oct 19**: Latest sessions working on updates, interest application, and the debtor statement generation feature
 
-You've been quite productive! The logs show steady progress with feature additions and thorough testing throughout the week. 👍
+Quick Disclaimer: "Developed with AI assistance" JetBrains
