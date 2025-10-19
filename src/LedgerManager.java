@@ -4,6 +4,7 @@ import com.ledger.entities.Transaction;
 import com.ledger.services.LedgerService;
 import com.ledger.services.LoggerConfig;
 
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -67,6 +68,11 @@ public class LedgerManager {
                 case 9:
                     generateDebtorStatement();
                     break;
+                case 10:
+                    viewSummaryReport();
+                    break;
+                case 11:
+
                 case 0:
                     logger.info("Application shutting down");
                     System.out.println("Thank you for using Debtors Ledger Application. Goodbye!");
@@ -78,6 +84,7 @@ public class LedgerManager {
             System.out.println();
         }
     }
+    
 
     //
     private static void displayMenu() {
@@ -182,7 +189,7 @@ public class LedgerManager {
         long debtorId = input.nextLong();
         input.nextLine();
         
-    // Check if debtor exists
+    // Check if a debtor exists
     try {
         Debtor debtor = ledgerService.findDebtorById(debtorId);
         
@@ -494,7 +501,11 @@ private static void getTransactionById() {
         }
     }
 }
-
+/**
+     * Generates and displays a detailed account statement for a specific debtor.
+     * Prompts for debtor ID, then shows account info, transaction history with
+     * running balance, financial summary, and account status.
+*/
 private static void generateDebtorStatement() {
     logger.info("Generating debtor statement");
     System.out.println("Enter debtor ID: ");
@@ -605,10 +616,151 @@ private static void generateDebtorStatement() {
     }
 }
 
+    /**
+     * Generates and displays a comprehensive business summary report.
+     * This report provides a bird's-eye view of the entire lending business including
+     * - Business overview (total debtors, active accounts, transaction count)
+     * - Financial summary (loans given, payments received, interest earned, outstanding debt)
+     * - Performance indicators (net position, profit/loss status, collection rate)
+     * - Top debtors ranked by outstanding balance
+     * The report uses formatted tables with borders for professional presentation.
+     * Logs the report generation to the application log file.
+     */
+private static void viewSummaryReport() {
+    logger.info("Generating summary report");
+    
+    List<Debtor> allDebtors = ledgerService.getAllDebtors();
+    List<Transaction> allTransactions = ledgerService.getAllTransactions();
+    
+    if (allDebtors.isEmpty()) {
+        System.out.println("\n*** No data available to generate report ***");
+        return;
+    }
+    
+    // Calculate totals
+    float totalOutstandingDebt = 0f;
+    float totalLoansGiven = 0f;
+    float totalPaymentsReceived = 0f;
+    float totalInterestEarned = 0f;
+    int debtorsWithDebt = 0;
+    
+    for (Debtor debtor : allDebtors) {
+        totalOutstandingDebt += debtor.getDebtAmount();
+        if (debtor.getDebtAmount() > 0) {
+            debtorsWithDebt++;
+        }
+    }
+    
+    for (Transaction t : allTransactions) {
+        String type = t.getTransactionType().toLowerCase();
+        if (type.equals("loan")) {
+            totalLoansGiven += t.getAmount();
+        } else if (type.equals("payment")) {
+            totalPaymentsReceived += t.getAmount();
+        } else if (type.equals("interest")) {
+            totalInterestEarned += t.getAmount();
+        }
+    }
+    
+    // Print report header
+    System.out.println("\n╔════════════════════════════════════════════════════════════════════════════════╗");
+    System.out.println("║                           BUSINESS SUMMARY REPORT                              ║");
+    System.out.println("╚════════════════════════════════════════════════════════════════════════════════╝");
+    
+    System.out.printf("\n📅 Report Date: %s%n", java.time.LocalDate.now().toString());
+    System.out.printf("⏰ Report Time: %s%n", java.time.LocalTime.now().format(
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")));
+    
+    // Print overview
+    System.out.println("\n┌─── BUSINESS OVERVIEW ──────────────────────────────────────────────────────────┐");
+    System.out.printf("│ Total Debtors              : %-47d │%n", allDebtors.size());
+    System.out.printf("│ Debtors with Outstanding   : %-47d │%n", debtorsWithDebt);
+    System.out.printf("│ Total Transactions         : %-47d │%n", allTransactions.size());
+    System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+    
+    // Print financial summary
+    System.out.println("\n┌─── FINANCIAL SUMMARY ──────────────────────────────────────────────────────────┐");
+    System.out.printf("│ 💰 Total Loans Given           : $%10.2f                                  │%n", totalLoansGiven);
+    System.out.printf("│ 💵 Total Payments Received     : $%10.2f                                  │%n", totalPaymentsReceived);
+    System.out.printf("│ 📈 Total Interest Earned       : $%10.2f                                  │%n", totalInterestEarned);
+    System.out.println("│                                  ──────────                                     │");
+    System.out.printf("│ 🔴 TOTAL OUTSTANDING DEBT      : $%10.2f                                  │%n", totalOutstandingDebt);
+    System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+    
+    // Calculate and show profit/loss indicators
+    float totalRevenue = totalPaymentsReceived + totalInterestEarned;
+    float netPosition = totalRevenue - totalLoansGiven;
+    
+    System.out.println("\n┌─── PERFORMANCE INDICATORS ─────────────────────────────────────────────────────┐");
+    System.out.printf("│ Total Revenue (Payments + Interest) : $%10.2f                            │%n", totalRevenue);
+    System.out.printf("│ Net Position (Revenue - Loans)      : $%10.2f ", netPosition);
+    if (netPosition >= 0) {
+        System.out.println("✅ Profit          │");
+    } else {
+        System.out.println("⚠️  Loss           │");
+    }
+    
+    if (totalLoansGiven > 0) {
+        float collectionRate = (totalPaymentsReceived / totalLoansGiven) * 100;
+        System.out.printf("│ Collection Rate                      : %10.2f%%                          │%n", collectionRate);
+    }
+    
+    System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+    
+    // Show top debtors (those with highest outstanding balance)
+    System.out.println("\n┌─── TOP DEBTORS BY OUTSTANDING BALANCE ─────────────────────────────────────────┐");
+    
+    List<Debtor> debtorsWithBalance = new ArrayList<>();
+    for (Debtor d : allDebtors) {
+        if (d.getDebtAmount() > 0) {
+            debtorsWithBalance.add(d);
+        }
+    }
+    
+    if (debtorsWithBalance.isEmpty()) {
+        System.out.println("│ ✅ No outstanding debts - All accounts settled!                                │");
+    } else {
+        // Sort by debt amount (descending)
+        debtorsWithBalance.sort((d1, d2) -> Float.compare(d2.getDebtAmount(), d1.getDebtAmount()));
+        
+        System.out.println("│                                                                                │");
+        System.out.println("│  Rank  Debtor ID        Name                    Balance      Interest Rate    │");
+        System.out.println("│  ────  ──────────────   ─────────────────────  ──────────    ──────────────   │");
+        
+        int rank = 1;
+        int maxDisplay = Math.min(5, debtorsWithBalance.size()); // Show top 5
+        
+        for (int i = 0; i < maxDisplay; i++) {
+            Debtor d = debtorsWithBalance.get(i);
+            String name = d.getName() != null ? d.getName() : "N/A";
+            if (name.length() > 20) {
+                name = name.substring(0, 17) + "...";
+            }
+            
+            System.out.printf("│  %-5d %-14d  %-22s $%9.2f    %6.2f%%         │%n",
+                rank++,
+                d.getDebtorId(),
+                name,
+                d.getDebtAmount(),
+                d.getInterestRate() * 100);
+        }
+        
+        if (debtorsWithBalance.size() > 5) {
+            System.out.printf("│                                                                                │%n");
+            System.out.printf("│  ... and %d more debtor(s) with outstanding balance                           │%n", 
+                debtorsWithBalance.size() - 5);
+        }
+    }
+    
+    System.out.println("│                                                                                │");
+    System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+    
+    logger.info("Summary report generated successfully");
+}
+
     private static String truncate(String str) {
         if (str == null) return "";
         return str.length() > 28 ? str.substring(0, 28 - 3) + "..." : str;
     }
-
 
 }
