@@ -194,7 +194,6 @@ public void deleteTransaction(long transactionId) {
         }
     }
 
-
     /**
      * Updates debtor balance based on a transaction type
      */
@@ -217,6 +216,7 @@ public void deleteTransaction(long transactionId) {
                 debtor.setDebtAmount(currentAmount + amount);
                 logger.warning("Unknown transaction type: " + transactionType);
         }
+        ledger.addDebtor( debtor);
     }
 
     /**
@@ -237,12 +237,8 @@ public void deleteTransaction(long transactionId) {
      * Checks if debtor exists
      */
     public boolean debtorExists(long debtorId) {
-
         return ledger.debtorExists(debtorId);
     }
-
-
-
 
     /**
      * Calculates total debt across all debtors

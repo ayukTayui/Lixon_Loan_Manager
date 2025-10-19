@@ -28,6 +28,7 @@ public class Ledger {
     // Basic CRUD operations only
     public void addDebtor(Debtor debtor) {
         debtors.put(debtor.getDebtorId(), debtor);
+        System.out.println("Debtor added: " + debtor.toString());
     }
 
     public void addTransaction(Transaction transaction) {

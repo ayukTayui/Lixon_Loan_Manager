@@ -25,9 +25,16 @@ public class LedgerManager {
 
         while(true){
             displayMenu();
-            int choice = input.nextInt();
-            input.nextLine();
-
+            int choice;
+            try {
+                choice = input.nextInt();
+                input.nextLine(); // consume newline
+            } catch (java.util.InputMismatchException e) {
+                logger.warning("Invalid menu input received - not a number");
+                System.out.println("❌ Invalid input. Please enter a number from the menu.");
+                input.nextLine(); // clear the bad input
+                continue; // skip to the next iteration
+            }
             logger.fine("User selected menu option: " + choice);
 
             switch(choice){
@@ -53,6 +60,12 @@ public class LedgerManager {
                     break;
                 case 7:
                     viewAllDebtors();
+                    break;
+                case 8:
+                    applyInterest();
+                    break;
+                case 9:
+                    generateDebtorStatement();
                     break;
                 case 0:
                     logger.info("Application shutting down");
@@ -85,7 +98,7 @@ public class LedgerManager {
         System.out.println("║  INTEREST & REPORTS                    ║");
         System.out.println("║  8. Apply Interest                     ║");
         System.out.println("║  9. Generate Debtor Statement          ║");
-        System.out.println("║  10.View Summary Report                ║");
+        System.out.println("║  10. View Summary Report               ║");
         System.out.println("║                                        ║");
         System.out.println("║  DATA MANAGEMENT                       ║");
         System.out.println("║ 11. Save Data to File                  ║");
@@ -96,6 +109,66 @@ public class LedgerManager {
         System.out.print("Enter your choice: ");
     }
 
+
+    private static void applyInterest() {
+    logger.info("Applying interest");
+    System.out.println("\n=== APPLY INTEREST ===");
+    System.out.println("1. Apply to specific debtor");
+    System.out.println("2. Apply to all debtors");
+    System.out.print("Enter choice: ");
+    
+    int choice;
+    try {
+        choice = input.nextInt();
+        input.nextLine();
+    } catch (java.util.InputMismatchException e) {
+        System.out.println("❌ Invalid input. Please enter 1 or 2.");
+        input.nextLine();
+        return;
+    }
+    
+    System.out.print("Enter period (number of months): ");
+    if (!input.hasNextInt()) {
+        System.out.println("❌ Invalid input. Please enter a valid number.");
+        input.nextLine();
+        return;
+    }
+    int period = input.nextInt();
+    input.nextLine();
+    
+    if (period <= 0) {
+        System.out.println("❌ Period must be greater than 0.");
+        return;
+    }
+    
+    try {
+        if (choice == 1) {
+            System.out.print("Enter debtor ID: ");
+            if (!input.hasNextLong()) {
+                System.out.println("❌ Invalid input. Please enter a valid debtor ID.");
+                input.nextLine();
+                return;
+            }
+            long debtorId = input.nextLong();
+            input.nextLine();
+            
+            ledgerService.applyInterest(debtorId, period);
+            System.out.println("✓ Interest applied successfully to debtor " + debtorId);
+            logger.info("Interest applied to debtor: " + debtorId + " for " + period + " periods");
+            
+        } else if (choice == 2) {
+            ledgerService.applyInterestToAll(period);
+            System.out.println("✓ Interest applied successfully to all debtors with outstanding debt");
+            logger.info("Interest applied to all debtors for " + period + " periods");
+            
+        } else {
+            System.out.println("❌ Invalid choice. Please enter 1 or 2.");
+        }
+    } catch (IllegalArgumentException e) {
+        logger.warning("Interest application failed: " + e.getMessage());
+        System.out.println("❌ Error: " + e.getMessage());
+    }
+}
 
     private static void updateDebtor() {
         logger.info("Updating debtor information");
@@ -140,7 +213,7 @@ public class LedgerManager {
         ledgerService.updateDebtor(debtorId, name, contact, interestRate);
         System.out.println("✓ Debtor information updated successfully!");
         
-    } catch (IllegalArgumentException e) {
+    }  catch (IllegalArgumentException e) {
         logger.warning("Debtor not found: " + debtorId);
         System.out.println("Error: " + e.getMessage());
     }
@@ -282,7 +355,18 @@ private static void getTransactionById() {
         }
         long transactionId = input.nextLong();
         input.nextLine();
-        ledgerService.deleteTransaction(transactionId);
+
+        try {
+            ledgerService.deleteTransaction(transactionId);
+            logger.info("Transaction deleted successfully: " + transactionId);
+            System.out.println("✓ Transaction deleted successfully!");
+        } catch (IllegalArgumentException e) {
+            logger.warning("Transaction deletion failed: " + transactionId);
+            System.out.println("❌ Error: " + e.getMessage());
+        } catch (Exception e) {
+            logger.severe("Unexpected error during transaction deletion: " + e.getMessage());
+            System.out.println("❌ An unexpected error occurred. Please try again.");
+        }
     }
 
     //
@@ -408,6 +492,116 @@ private static void getTransactionById() {
                 System.out.println("  No transactions");
             }
         }
+    }
+}
+
+private static void generateDebtorStatement() {
+    logger.info("Generating debtor statement");
+    System.out.println("Enter debtor ID: ");
+    if (!input.hasNextLong()) {
+        logger.warning("Invalid debtor ID input received");
+        System.out.println("❌ Error: Invalid input. Please enter a valid numeric debtor ID.");
+        input.nextLine();
+        return;
+    }
+    long debtorId = input.nextLong();
+    input.nextLine();
+
+    try {
+        Debtor debtor = ledgerService.findDebtorById(debtorId);
+        List<Transaction> transactions = debtor.getTransactions();
+        
+        // Calculate totals
+        float totalLoans = 0f;
+        float totalPayments = 0f;
+        float totalInterest = 0f;
+        
+        for (Transaction t : transactions) {
+            String type = t.getTransactionType().toLowerCase();
+            if (type.equals("loan")) {
+                totalLoans += t.getAmount();
+            } else if (type.equals("payment")) {
+                totalPayments += t.getAmount();
+            } else if (type.equals("interest")) {
+                totalInterest += t.getAmount();
+            }
+        }
+        
+        // Print statement header
+        System.out.println("\n╔════════════════════════════════════════════════════════════════════════════════╗");
+        System.out.println("║                          DEBTOR ACCOUNT STATEMENT                              ║");
+        System.out.println("╚════════════════════════════════════════════════════════════════════════════════╝");
+        
+        System.out.println("\n┌─── ACCOUNT INFORMATION ────────────────────────────────────────────────────────┐");
+        System.out.printf("│ Debtor ID      : %-62d │%n", debtor.getDebtorId());
+        System.out.printf("│ Name           : %-62s │%n", 
+            debtor.getName() != null ? debtor.getName() : "N/A");
+        System.out.printf("│ Contact        : %-62s │%n", 
+            debtor.getContact() != null ? debtor.getContact() : "N/A");
+        System.out.printf("│ Interest Rate  : %.2f%% per period%52s │%n", 
+            debtor.getInterestRate() * 100, "");
+        System.out.printf("│ Statement Date : %-62s │%n", 
+            java.time.LocalDate.now().toString());
+        System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+        
+        // Print transaction history
+        System.out.println("\n┌─── TRANSACTION HISTORY ────────────────────────────────────────────────────────┐");
+        
+        if (transactions.isEmpty()) {
+            System.out.println("│ No transactions found.                                                         │");
+        } else {
+            System.out.println("│                                                                                │");
+            System.out.println("│  Date         Transaction ID      Type           Amount         Balance       │");
+            System.out.println("│  ──────────── ──────────────────  ────────────  ───────────    ────────────   │");
+            
+            float runningBalance = 0f;
+            for (Transaction t : transactions) {
+                String type = t.getTransactionType();
+                float amount = t.getAmount();
+                
+                // Update running balance
+                if (type.equalsIgnoreCase("loan") || type.equalsIgnoreCase("interest")) {
+                    runningBalance += amount;
+                } else if (type.equalsIgnoreCase("payment")) {
+                    runningBalance -= amount;
+                }
+                
+                System.out.printf("│  %-12s %-18d  %-12s  %10.2f    %11.2f   │%n",
+                    t.getTransactionDate().toString(),
+                    t.getTransactionId(),
+                    type,
+                    amount,
+                    runningBalance);
+            }
+        }
+        
+        System.out.println("│                                                                                │");
+        System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+        
+        // Print summary
+        System.out.println("\n┌─── ACCOUNT SUMMARY ────────────────────────────────────────────────────────────┐");
+        System.out.printf("│ Total Loans                : %10.2f                                       │%n", totalLoans);
+        System.out.printf("│ Total Interest Charged     : %10.2f                                       │%n", totalInterest);
+        System.out.printf("│ Total Payments Received    : %10.2f                                       │%n", totalPayments);
+        System.out.println("│                              ──────────                                         │");
+        System.out.printf("│ CURRENT BALANCE            : %10.2f                                       │%n", debtor.getDebtAmount());
+        System.out.println("└────────────────────────────────────────────────────────────────────────────────┘");
+        
+        // Print status
+        if (debtor.getDebtAmount() > 0) {
+            System.out.println("\n⚠️  OUTSTANDING BALANCE: Payment required");
+        } else if (debtor.getDebtAmount() == 0) {
+            System.out.println("\n✅ ACCOUNT SETTLED: No outstanding balance");
+        } else {
+            System.out.println("\n💰 CREDIT BALANCE: Overpayment of $" + 
+                Math.abs(debtor.getDebtAmount()));
+        }
+        
+        logger.info("Statement generated for debtor: " + debtorId);
+        
+    } catch (IllegalArgumentException e) {
+        logger.warning("Debtor not found: " + debtorId);
+        System.out.println("❌ Error: " + e.getMessage());
     }
 }
 
