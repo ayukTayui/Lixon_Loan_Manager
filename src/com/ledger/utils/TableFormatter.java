@@ -1,6 +1,8 @@
 package com.ledger.utils;
 
-public class TableFormatter {
+import java.util.ArrayList;
+import java.util.List;
+
     /**
      * Utility class for formatting data as tables in console output.
      * Creates nicely formatted ASCII tables with borders.

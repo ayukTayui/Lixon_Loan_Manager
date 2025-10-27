@@ -25,7 +25,7 @@ public class DatabaseConfig {
             this.url = props.getProperty("db.url");
             this.username = props.getProperty("db.username");
             this.password = props.getProperty("db.password");
-            this.driver = props.getProperty("db.driver", "org.sqlite.JDBC");
+            this.driver = props.getProperty("db.driver");
             
         } catch (IOException e) {
             throw new RuntimeException("Error loading database configuration", e);

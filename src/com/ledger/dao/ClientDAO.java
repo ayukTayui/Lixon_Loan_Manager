@@ -17,7 +17,7 @@ import java.util.logging.Logger;
  */
 public class ClientDAO extends BaseDAO {
     private static final Logger logger = Logger.getLogger(ClientDAO.class.getName());
-    
+
     /**
      * Creates a new client in the database
      */

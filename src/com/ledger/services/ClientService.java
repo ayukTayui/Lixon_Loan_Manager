@@ -78,8 +78,7 @@ public class ClientService {
      * Retrieves a client by ID
      */
     public Client getClient(long clientId) throws DatabaseException {
-        return clientDAO.findById(clientId)
-                .orElseThrow(() -> new ClientNotFoundException(clientId));
+        return clientDAO.findById(clientId);
     }
     
     /**
@@ -150,12 +149,13 @@ public class ClientService {
         }
         
         // Delete client (cascades to debts and transactions)
-        boolean deleted = clientDAO.delete(clientId);
+        boolean deleted = clientDAO.exists(clientId);
         
-        if (deleted) {
+        if (!deleted) {
             logger.info("Client deleted successfully: ID=" + clientId);
         } else {
-            throw new ClientNotFoundException(clientId);
+            throw new ClientNotFoundException(clientId); //Checks if this exist
+
         }
     }
     
@@ -184,25 +184,25 @@ public class ClientService {
     /**
      * Retrieves clients registered within a date range
      */
-    public List<Client> getClientsByRegistrationDateRange(LocalDate startDate, LocalDate endDate) 
-            throws DatabaseException {
-        if (startDate == null || endDate == null) {
-            throw new InvalidInputException("Date range cannot be null");
-        }
-        
-        if (startDate.isAfter(endDate)) {
-            throw new InvalidInputException("Start date must be before or equal to end date");
-        }
-        
-        return clientDAO.findByRegistrationDateRange(startDate, endDate);
-    }
-    
-    /**
-     * Gets the total number of clients
-     */
-    public int getTotalClientCount() throws DatabaseException {
-        return clientDAO.getTotalCount();
-    }
+//    public List<Client> getClientsByRegistrationDateRange(LocalDate startDate, LocalDate endDate)
+//            throws DatabaseException {
+//        if (startDate == null || endDate == null) {
+//            throw new InvalidInputException("Date range cannot be null");
+//        }
+//
+//        if (startDate.isAfter(endDate)) {
+//            throw new InvalidInputException("Start date must be before or equal to end date");
+//        }
+//
+//        return clientDAO.findByRegistrationDateRange(startDate, endDate);
+//    }
+//
+//    /**
+//     * Gets the total number of clients
+//     */
+//    public int getTotalClientCount() throws DatabaseException {
+//        return clientDAO.getTotalCount();
+//    }
     
     /**
      * Checks if a client exists
@@ -211,12 +211,12 @@ public class ClientService {
         return clientDAO.exists(clientId);
     }
     
-    /**
-     * Gets total outstanding debt for a specific client
-     */
-    public double getClientTotalOutstanding(long clientId) throws DatabaseException {
-        return debtDAO.getTotalOutstandingByClient(clientId);
-    }
+//    /**
+//     * Gets total outstanding debt for a specific client
+//     */
+//    public double getClientTotalOutstanding(long clientId) throws DatabaseException {
+//        return debtDAO.getTotalOutstandingByClient(clientId);
+//    }
     
     /**
      * Gets count of active debts for a client

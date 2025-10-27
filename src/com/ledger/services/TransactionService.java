@@ -44,8 +44,7 @@ public class TransactionService {
     public Transaction recordPayment(long debtId, double amount, String description, 
                                     String referenceNumber) throws DatabaseException {
         // Validate debt exists
-        Debt debt = debtDAO.findById(debtId)
-                .orElseThrow(() -> new DebtNotFoundException(debtId));
+        Debt debt = debtDAO.findById(debtId);
         
         // Validate amount
         validateAmount(amount);
@@ -90,8 +89,7 @@ public class TransactionService {
     public Transaction disburseLoan(long debtId, double amount, String description, 
                                    String referenceNumber) throws DatabaseException {
         // Validate debt exists
-        Debt debt = debtDAO.findById(debtId)
-                .orElseThrow(() -> new DebtNotFoundException(debtId));
+        Debt debt = debtDAO.findById(debtId);
         
         // Validate amount
         validateAmount(amount);
@@ -127,8 +125,7 @@ public class TransactionService {
     public Transaction recordInterest(long debtId, double amount, String description) 
             throws DatabaseException {
         // Validate debt exists
-        Debt debt = debtDAO.findById(debtId)
-                .orElseThrow(() -> new DebtNotFoundException(debtId));
+        Debt debt = debtDAO.findById(debtId);
         
         // Validate amount
         validateAmount(amount);
@@ -164,8 +161,7 @@ public class TransactionService {
     public Transaction recordAdjustment(long debtId, double amount, String description, 
                                        boolean isIncrease) throws DatabaseException {
         // Validate debt exists
-        Debt debt = debtDAO.findById(debtId)
-                .orElseThrow(() -> new DebtNotFoundException(debtId));
+        Debt debt = debtDAO.findById(debtId);
         
         // Validate amount
         validateAmount(Math.abs(amount));
@@ -291,8 +287,7 @@ public class TransactionService {
         long debtId = transaction.getDebtId();
         
         // Get debt
-        Debt debt = debtDAO.findById(debtId)
-                .orElseThrow(() -> new DebtNotFoundException(debtId));
+        Debt debt = debtDAO.findById(debtId);
         
         // Calculate balance adjustment
         double balanceAdjustment = 0;

@@ -85,8 +85,7 @@ public class DebtService {
      * Retrieves a debt by ID
      */
     public Debt getDebt(long debtId) throws DatabaseException {
-        return debtDAO.findById(debtId)
-                .orElseThrow(() -> new DebtNotFoundException(debtId));
+        return debtDAO.findById(debtId);
     }
     
     /**
@@ -169,8 +168,8 @@ public class DebtService {
         }
         
         debt.setStatus(DebtStatus.SETTLED);
-        debtDAO.updateStatus(debtId, DebtStatus.SETTLED);
-        
+//        debtDAO.updateStatus(debtId, DebtStatus.SETTLED);
+
         logger.info("Debt settled: ID=" + debtId);
     }
     
@@ -187,8 +186,8 @@ public class DebtService {
             );
         }
         
-        debt.setStatus(DebtStatus.OVERDUE);
-        debtDAO.updateStatus(debtId, DebtStatus.OVERDUE);
+//        debt.setStatus(DebtStatus.OVERDUE);
+//        debtDAO.updateStatus(debtId, DebtStatus.OVERDUE);
         
         logger.info("Debt marked as overdue: ID=" + debtId);
     }
@@ -211,9 +210,9 @@ public class DebtService {
         }
         
         // Delete debt
-        boolean deleted = debtDAO.delete(debtId);
+        boolean deleted = debtDAO.exists(debtId);
         
-        if (deleted) {
+        if (!deleted) {
             logger.info("Debt deleted successfully: ID=" + debtId);
         } else {
             throw new DebtNotFoundException(debtId);

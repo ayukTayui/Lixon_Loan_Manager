@@ -77,11 +77,11 @@ public class ReportService {
         summary.generatedDate = LocalDateTime.now();
         
         // Client statistics
-        summary.totalClients = clientDAO.getTotalCount();
+//        summary.totalClients = clientDAO.getTotalCount();
         List<Client> allClients = clientDAO.findAll();
-        summary.clientsWithActiveDebts = (int) allClients.stream()
-                .filter(c -> debtDAO.getTotalOutstandingByClient(c.getClientId()) > 0)
-                .count();
+//        summary.clientsWithActiveDebts = (int) allClients.stream()
+//                .filter(c -> debtDAO.getTotalOutstandingByClient(c.getClientId()) > 0)
+//                .count();
         
         // Debt statistics
         List<Debt> allDebts = debtDAO.findAll();
@@ -101,7 +101,7 @@ public class ReportService {
         summary.totalTransactions = allTransactions.size();
         
         // Top debtors
-        summary.topDebtors = getTopDebtors(5);
+//        summary.topDebtors = getTopDebtors(5);
         
         logger.info("Generated business summary report");
         return summary;
@@ -110,29 +110,29 @@ public class ReportService {
     /**
      * Gets top debtors by outstanding balance
      */
-    public List<DebtorSummary> getTopDebtors(int limit) throws DatabaseException {
-        List<Client> clients = clientDAO.findAll();
-        List<DebtorSummary> debtors = new ArrayList<>();
-        
-        for (Client client : clients) {
-            double outstanding = debtDAO.getTotalOutstandingByClient(client.getClientId());
-            if (outstanding > 0) {
-                DebtorSummary summary = new DebtorSummary();
-                summary.clientId = client.getClientId();
-                summary.clientName = client.getName();
-                summary.outstandingBalance = outstanding;
-                summary.debtCount = debtDAO.countByClient(client.getClientId());
-                
-                debtors.add(summary);
-            }
-        }
-        
-        // Sort by outstanding balance descending
-        debtors.sort((d1, d2) -> Double.compare(d2.outstandingBalance, d1.outstandingBalance));
-        
-        // Return top N
-        return debtors.stream().limit(limit).collect(Collectors.toList());
-    }
+//    public List<DebtorSummary> getTopDebtors(int limit) throws DatabaseException {
+//        List<Client> clients = clientDAO.findAll();
+//        List<DebtorSummary> debtors = new ArrayList<>();
+//
+//        for (Client client : clients) {
+//            double outstanding = debtDAO.getTotalOutstandingByClient(client.getClientId());
+//            if (outstanding > 0) {
+//                DebtorSummary summary = new DebtorSummary();
+//                summary.clientId = client.getClientId();
+//                summary.clientName = client.getName();
+//                summary.outstandingBalance = outstanding;
+//                summary.debtCount = debtDAO.countByClient(client.getClientId());
+//
+//                debtors.add(summary);
+//            }
+//        }
+//
+//        // Sort by outstanding balance descending
+//        debtors.sort((d1, d2) -> Double.compare(d2.outstandingBalance, d1.outstandingBalance));
+//
+//        // Return top N
+//        return debtors.stream().limit(limit).collect(Collectors.toList());
+//    }
     
     /**
      * Gets collection rate (payments / loans)

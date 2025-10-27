@@ -35,7 +35,7 @@ public class DatabaseInitializer {
 
         try (InputStream input = DatabaseInitializer.class.getClassLoader()
                 .getResourceAsStream(SCHEMA_FILE)) {
-
+                logger.info("Reading schema file...");
             if (input == null) {
                 throw new IOException("Schema file not found: " + SCHEMA_FILE);
             }
@@ -62,5 +62,6 @@ public class DatabaseInitializer {
                 }
             }
         }
+        logger.info("Schema file executed successfully");
     }
 }
