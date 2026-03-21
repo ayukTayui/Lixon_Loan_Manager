@@ -9,24 +9,42 @@ public class InputValidator {
         this.scanner = scanner;
     }
 
+    private static final String INVALID_NUMBER_MESSAGE = "Invalid input. Please enter a valid number.";
+    private static final String RANGE_MESSAGE_PREFIX = "Please enter a number between ";
+
     /**
-     * Validates and returns an integer within the specified range.
+     * Validates and returns a long within the specified range.
      */
-    public int getValidInteger(String prompt, int min, int max) {
+    public long getValidLong(String prompt, long min, long max) {
+        if (min > max) {
+            throw new IllegalArgumentException("min must be <= max");
+        }
+
+        final String rangeMessage = RANGE_MESSAGE_PREFIX + min + " and " + max + ".";
+
         while (true) {
             System.out.print(prompt);
             try {
                 String input = scanner.nextLine().trim();
-                int value = Integer.parseInt(input);
-                
+                long value = Long.parseLong(input);
+
                 if (value >= min && value <= max) {
                     return value;
                 }
-                System.out.println("Please enter a number between " + min + " and " + max + ".");
+                System.out.println(rangeMessage);
             } catch (NumberFormatException e) {
-                System.out.println("Invalid input. Please enter a valid number.");
+                System.out.println(INVALID_NUMBER_MESSAGE);
             }
         }
+    }
+
+    /**
+     * Validates and returns an integer within the specified range.
+     * Prefer {@link #getValidLong(String, long, long)} when validating IDs or other long values.
+     */
+    public int getValidInteger(String prompt, int min, int max) {
+        long value = getValidLong(prompt, min, max);
+        return (int) value;
     }
 
     /**
@@ -65,7 +83,7 @@ public class InputValidator {
     }
 
     /**
-     * Validates and returns a string with minimum length requirement.
+     * Validates and returns a string with a minimum length requirement.
      */
     public String getValidString(String prompt, int minLength) {
         while (true) {
@@ -80,13 +98,22 @@ public class InputValidator {
     }
 
     /**
+     * Returns a trimmed string, or null if the user enters nothing.
+     */
+    public String getOptionalString(String prompt) {
+        System.out.print(prompt);
+        String input = scanner.nextLine().trim();
+        return input.isEmpty() ? null : input;
+    }
+
+    /**
      * Validates yes/no confirmation.
      */
     public boolean getConfirmation(String prompt) {
         while (true) {
             System.out.print(prompt + " (y/n): ");
             String input = scanner.nextLine().trim().toLowerCase();
-            
+
             if (input.equals("y") || input.equals("yes")) {
                 return true;
             } else if (input.equals("n") || input.equals("no")) {

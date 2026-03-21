@@ -1,3 +1,6 @@
+
+
+import com.ledger.AppContext;
 import com.ledger.database.DatabaseConnection;
 import com.ledger.database.DatabaseInitializer;
 import com.ledger.ui.ConsoleUI;
@@ -23,12 +26,14 @@ public class LedgerManager {
         } catch (Exception e) {
             System.err.println("Failed to initialize database: " + e.getMessage());
             logger.severe("Database initialization failed: " + e.getMessage());
+        return;
         }
 
         // Step 3: Start application UI
         System.out.println("\nStep 3: Starting application...");
-         ConsoleUI ui = new ConsoleUI();
-         ui.start();
+        AppContext appContext = new AppContext();
+        ConsoleUI ui = new ConsoleUI(appContext);
+        ui.start();
 
         System.out.println("\n✅ Application ready!");
     }

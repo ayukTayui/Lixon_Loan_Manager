@@ -51,17 +51,51 @@ public class DatabaseInitializer {
         return schema.toString();
     }
 
+//    private static void executeSchema(Connection conn, String schemaSQL) throws SQLException {
+//        String[] statements = schemaSQL.split(SQL_DELIMITER);
+//
+//        try (Statement stmt = conn.createStatement()) {
+//            for (String sql : statements) {
+//                String trimmedSQL = sql.trim();
+//                if (!trimmedSQL.isEmpty() && !trimmedSQL.startsWith("--")) {
+//                    stmt.execute(trimmedSQL);
+//                }
+//            }
+//        }
+//        logger.info("Schema file executed successfully");
+//    }
+
+
     private static void executeSchema(Connection conn, String schemaSQL) throws SQLException {
         String[] statements = schemaSQL.split(SQL_DELIMITER);
 
         try (Statement stmt = conn.createStatement()) {
             for (String sql : statements) {
                 String trimmedSQL = sql.trim();
-                if (!trimmedSQL.isEmpty() && !trimmedSQL.startsWith("--")) {
+                if (trimmedSQL.isEmpty() || trimmedSQL.startsWith("--")) {
+                    continue;
+                }
+
+                try {
                     stmt.execute(trimmedSQL);
+                } catch (SQLException e) {
+                    if (isIgnorableSchemaError(e)) {
+                        logger.warning("Skipping schema statement (already applied): " + e.getMessage());
+                        continue;
+                    }
+                    throw e;
                 }
             }
         }
         logger.info("Schema file executed successfully");
+    }
+
+    private static boolean isIgnorableSchemaError(SQLException e) {
+        // MySQL common DDL “already exists” errors:
+        // 1060 = Duplicate column name
+        // 1061 = Duplicate key name (index already exists)
+        // 1091 = Can't DROP ...; check that column/key exists (useful if you ever add DROP statements)
+        int code = e.getErrorCode();
+        return code == 1060 || code == 1061 || code == 1091;
     }
 }

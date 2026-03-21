@@ -167,10 +167,14 @@ public class ClientDAO extends BaseDAO {
             while (rs.next()) {
                 clients.add(mapResultSetToClient(rs));
             }
-            
-            logger.fine("Retrieved " + clients.size() + " clients");
-            return clients;
-            
+
+            if (clients.isEmpty()) {
+                logger.warning("No clients found");
+            }  else {
+                logger.fine("Retrieved " + clients.size() + " clients");
+            }
+                return clients;
+
         } catch (SQLException e) {
             throw handleException("find all clients", e);
         } finally {

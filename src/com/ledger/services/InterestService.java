@@ -31,12 +31,14 @@ public class InterestService {
     /**
      * Constructor with dependency injection
      */
-    public InterestService(DebtService debtService, TransactionService transactionService, 
-                          DebtDAO debtDAO) {
-        this.debtService = debtService;
-        this.transactionService = transactionService;
-        this.debtDAO = debtDAO;
+    public InterestService(DebtService debtService, TransactionService transactionService, DebtDAO debtDAO) {
+    if (debtService == null || transactionService == null || debtDAO == null) {
+        throw new IllegalArgumentException("Dependencies cannot be null");
     }
+    this.debtService = debtService;
+    this.transactionService = transactionService;
+    this.debtDAO = debtDAO;
+}
     
     /**
      * Calculates interest for a debt
@@ -141,7 +143,7 @@ public class InterestService {
                     applyInterest(debt.getDebtId(), months);
                     successCount++;
                 } catch (Exception e) {
-                    logger.warning("Failed to apply interest to debt " + debt.getDebtId() + 
+                      logger.warning("Failed to apply interest to debt " + debt.getDebtId() +
                                  ": " + e.getMessage());
                 }
             }

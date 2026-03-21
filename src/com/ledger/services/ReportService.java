@@ -10,11 +10,11 @@ import com.ledger.models.Client;
 import com.ledger.models.Debt;
 import com.ledger.models.Transaction;
 
-import java.time.LocalDate;
+
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
+
 
 /**
  * Service class for generating reports and analytics.
@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  */
 public class ReportService {
     private static final Logger logger = Logger.getLogger(ReportService.class.getName());
-    
+
     private final ClientService clientService;
     private final DebtService debtService;
     private final TransactionService transactionService;
@@ -41,34 +41,48 @@ public class ReportService {
         this.debtDAO = new DebtDAO();
         this.transactionDAO = new TransactionDAO();
     }
+
+    public ReportService(ClientService clientService,
+                         DebtService debtService,
+                         TransactionService transactionService,
+                         ClientDAO clientDAO,
+                         DebtDAO debtDAO,
+                         TransactionDAO transactionDAO) {
+        if (clientService == null || debtService == null || transactionService == null ||
+            clientDAO == null || debtDAO == null || transactionDAO == null) {
+            throw new IllegalArgumentException("Dependencies cannot be null");
+        }
+
+        this.clientService = clientService;
+        this.debtService = debtService;
+        this.transactionService = transactionService;
+        this.clientDAO = clientDAO;
+        this.debtDAO = debtDAO;
+        this.transactionDAO = transactionDAO;
+    }
     
     /**
      * Generates a comprehensive client statement
      */
     public ClientStatement generateClientStatement(long clientId) throws DatabaseException {
-        Client client = clientService.getClientWithDebts(clientId);
-        
+        Client client = clientService.getClientWithDebtsAndTransactions(clientId);
+
         ClientStatement statement = new ClientStatement();
         statement.client = client;
         statement.generatedDate = LocalDateTime.now();
-        
-        // Load transactions for all debts
-        for (Debt debt : client.getDebts()) {
-            List<Transaction> transactions = transactionDAO.findByDebtId(debt.getDebtId());
-            debt.setTransactions(transactions);
-        }
-        
+
+
         // Calculate totals
         statement.totalDebts = client.getDebts().size();
         statement.totalOutstanding = client.getTotalOutstanding();
         statement.totalLoaned = calculateTotalLoaned(client);
         statement.totalPaid = calculateTotalPaid(client);
         statement.totalInterest = calculateTotalInterest(client);
-        
+
         logger.info("Generated statement for client: " + clientId);
         return statement;
     }
-    
+
     /**
      * Generates a business summary report
      */
@@ -76,64 +90,29 @@ public class ReportService {
         BusinessSummary summary = new BusinessSummary();
         summary.generatedDate = LocalDateTime.now();
         
-        // Client statistics
-//        summary.totalClients = clientDAO.getTotalCount();
-        List<Client> allClients = clientDAO.findAll();
-//        summary.clientsWithActiveDebts = (int) allClients.stream()
-//                .filter(c -> debtDAO.getTotalOutstandingByClient(c.getClientId()) > 0)
-//                .count();
-        
-        // Debt statistics
-        List<Debt> allDebts = debtDAO.findAll();
-        summary.totalDebts = allDebts.size();
-        summary.activeDebts = debtDAO.findActiveDebts().size();
-        summary.settledDebts = debtDAO.findByStatus(DebtStatus.SETTLED).size();
-        summary.overdueDebts = debtDAO.findOverdueDebts().size();
-        
+     
+
+      
+        summary.totalDebts = debtDAO.countAll();
+        summary.activeDebts = debtDAO.countActiveDebts();
+        summary.settledDebts = debtDAO.countByStatus(DebtStatus.SETTLED);
+        summary.overdueDebts = debtDAO.countOverdueDebts();
+
         // Financial statistics
         summary.totalOutstanding = debtDAO.getTotalOutstanding();
-        summary.totalLoaned = calculateTotalLoaned(allDebts);
-        summary.totalPaid = calculateTotalPaid(allDebts);
-        summary.totalInterest = calculateTotalInterest(allDebts);
-        
+
+        Map<TransactionType, Double> totalsByType = transactionDAO.getTotalsByTypeAllDebts();
+        summary.totalLoaned = totalsByType.getOrDefault(TransactionType.LOAN, 0.0);
+        summary.totalPaid = totalsByType.getOrDefault(TransactionType.PAYMENT, 0.0);
+        summary.totalInterest = totalsByType.getOrDefault(TransactionType.INTEREST, 0.0);
+
         // Transaction statistics
-        List<Transaction> allTransactions = transactionDAO.findAll();
-        summary.totalTransactions = allTransactions.size();
-        
-        // Top debtors
-//        summary.topDebtors = getTopDebtors(5);
+        summary.totalTransactions = transactionDAO.countAllNonDeleted();
         
         logger.info("Generated business summary report");
         return summary;
     }
-    
-    /**
-     * Gets top debtors by outstanding balance
-     */
-//    public List<DebtorSummary> getTopDebtors(int limit) throws DatabaseException {
-//        List<Client> clients = clientDAO.findAll();
-//        List<DebtorSummary> debtors = new ArrayList<>();
-//
-//        for (Client client : clients) {
-//            double outstanding = debtDAO.getTotalOutstandingByClient(client.getClientId());
-//            if (outstanding > 0) {
-//                DebtorSummary summary = new DebtorSummary();
-//                summary.clientId = client.getClientId();
-//                summary.clientName = client.getName();
-//                summary.outstandingBalance = outstanding;
-//                summary.debtCount = debtDAO.countByClient(client.getClientId());
-//
-//                debtors.add(summary);
-//            }
-//        }
-//
-//        // Sort by outstanding balance descending
-//        debtors.sort((d1, d2) -> Double.compare(d2.outstandingBalance, d1.outstandingBalance));
-//
-//        // Return top N
-//        return debtors.stream().limit(limit).collect(Collectors.toList());
-//    }
-    
+
     /**
      * Gets collection rate (payments / loans)
      */
@@ -197,66 +176,46 @@ public class ReportService {
     
     // ========== Helper Methods ==========
     
-    private double calculateTotalLoaned(Client client) throws DatabaseException {
-        double total = 0;
-        for (Debt debt : client.getDebts()) {
-            List<Transaction> transactions = transactionDAO.findByDebtId(debt.getDebtId());
-            total += transactions.stream()
-                    .filter(t -> t.getType() == TransactionType.LOAN)
-                    .mapToDouble(Transaction::getAmount)
-                    .sum();
-        }
-        return total;
+  
+private double calculateTotalLoaned(Client client) throws DatabaseException {
+    double total = 0;
+    for (Debt debt : client.getDebts()) {
+        total += debt.getTransactions().stream()
+                .filter(t -> t.getType() == TransactionType.LOAN)
+                .mapToDouble(Transaction::getAmount)
+                .sum();
     }
+    return total;
+}
+    
+    // ========== Inner Classes for Report Data ==========
     
     private double calculateTotalPaid(Client client) throws DatabaseException {
         double total = 0;
         for (Debt debt : client.getDebts()) {
-            List<Transaction> transactions = transactionDAO.findByDebtId(debt.getDebtId());
-            total += transactions.stream()
+            total += debt.getTransactions().stream()
                     .filter(t -> t.getType() == TransactionType.PAYMENT)
                     .mapToDouble(Transaction::getAmount)
                     .sum();
         }
         return total;
     }
-    
+
     private double calculateTotalInterest(Client client) throws DatabaseException {
         double total = 0;
         for (Debt debt : client.getDebts()) {
-            List<Transaction> transactions = transactionDAO.findByDebtId(debt.getDebtId());
-            total += transactions.stream()
+            total += debt.getTransactions().stream()
                     .filter(t -> t.getType() == TransactionType.INTEREST)
                     .mapToDouble(Transaction::getAmount)
                     .sum();
         }
         return total;
     }
-    
-    private double calculateTotalLoaned(List<Debt> debts) throws DatabaseException {
-        double total = 0;
-        for (Debt debt : debts) {
-            total += transactionDAO.getTotalAmountByType(debt.getDebtId(), TransactionType.LOAN);
-        }
-        return total;
-    }
-    
-    private double calculateTotalPaid(List<Debt> debts) throws DatabaseException {
-        double total = 0;
-        for (Debt debt : debts) {
-            total += transactionDAO.getTotalAmountByType(debt.getDebtId(), TransactionType.PAYMENT);
-        }
-        return total;
-    }
-    
-    private double calculateTotalInterest(List<Debt> debts) throws DatabaseException {
-        double total = 0;
-        for (Debt debt : debts) {
-            total += transactionDAO.getTotalAmountByType(debt.getDebtId(), TransactionType.INTEREST);
-        }
-        return total;
-    }
-    
+
+    // Delete these N+1 helpers if they are no longer referenced:
+    // (calculateTotalLoaned(List<Debt> ...), calculateTotalPaid(List<Debt> ...),
+    //  calculateTotalInterest(List<Debt> ...))
+
     // ========== Inner Classes for Report Data ==========
     
     public static class ClientStatement {

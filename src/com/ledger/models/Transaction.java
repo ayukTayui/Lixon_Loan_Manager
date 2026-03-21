@@ -1,7 +1,11 @@
 package com.ledger.models;
 
 import com.ledger.enums.TransactionType;
+import com.ledger.utils.DateUtils;
+
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 public class Transaction {
     private final long transactionId;
@@ -12,6 +16,7 @@ public class Transaction {
     private String description;
     private String referenceNumber;
     private double balanceAfter;
+    private DateUtils dateUtils;
 
     // Constructor
     public Transaction(long transactionId, long debtId, TransactionType type,
@@ -19,6 +24,11 @@ public class Transaction {
         this.transactionId = transactionId;
         this.debtId = debtId;
         this.type = type;
+
+        if (amount < 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+
         this.amount = amount;
         this.transactionDate = transactionDate;
     }
@@ -38,7 +48,14 @@ public class Transaction {
 
     @Override
     public String toString() {
-        return String.format("Transaction[ID=%d, Type=%s, Amount=%.2f, Date=%s]",
-                transactionId, type, amount, transactionDate);
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+
+        return String.format(
+                "Transaction[ID=%d, Type=%s, Amount=%s, Date=%s]",
+                transactionId,
+                type,
+                String.format(Locale.US, "%.2f", amount),
+                transactionDate.format(formatter)
+        );
     }
 }

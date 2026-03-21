@@ -11,6 +11,7 @@ import com.ledger.models.Transaction;
 import com.ledger.utils.IdGenerator;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -24,7 +25,7 @@ public class DebtService {
     private final DebtDAO debtDAO;
     private final ClientDAO clientDAO;
     private final TransactionDAO transactionDAO;
-    
+    private final TransactionService transactionService ;
     /**
      * Constructor initializing DAO dependencies
      */
@@ -32,6 +33,7 @@ public class DebtService {
         this.debtDAO = new DebtDAO();
         this.clientDAO = new ClientDAO();
         this.transactionDAO = new TransactionDAO();
+        this.transactionService = new TransactionService(new TransactionDAO(), this.debtDAO);
     }
     
     /**
@@ -41,6 +43,7 @@ public class DebtService {
         this.debtDAO = debtDAO;
         this.clientDAO = clientDAO;
         this.transactionDAO = transactionDAO;
+        this.transactionService = new TransactionService(this.transactionDAO, this.debtDAO);
     }
     
     /**
@@ -80,7 +83,98 @@ public class DebtService {
                    ", Amount=" + principalAmount);
         return debt;
     }
-    
+
+    /**
+     * Creates a debt shell:
+     * - Structural validation only
+     * - currentBalance starts at 0.00
+     * - No financial logic and no transactions inserted here
+     */
+    public Debt createDebtShell(long clientId,
+                                String description,
+                                double interestRate,
+                                LocalDate dueDate) throws DatabaseException {
+        if (!clientDAO.exists(clientId)) {
+            throw new ClientNotFoundException(clientId);
+        }
+
+        validateInterestRate(interestRate);
+
+        if (dueDate != null && dueDate.isBefore(LocalDate.now())) {
+            throw new InvalidInputException("due_date", "Due date cannot be in the past");
+        }
+
+        long debtId = IdGenerator.generateDebtId();
+
+        Debt debt = new Debt(
+                debtId,
+                clientId,
+                description,
+                interestRate,
+                LocalDate.now()
+        );
+
+        debt.setCurrentBalance(0.0);
+        debt.setDueDate(dueDate);
+        debt.setStatus(DebtStatus.ACTIVE);
+
+        debtDAO.create(debt);
+
+        logger.info("Debt shell created: ID=" + debtId + ", Client=" + clientId);
+        return debt;
+    }
+
+    /**
+     * Use-case boundary:
+     * - Validates principal > 0
+     * - Creates shell
+     * - Records opening LOAN transaction (ONLY TransactionService mutates balance)
+     * - Returns updated debt (with transactions loaded)
+     *
+     * Note: This is intentionally shaped so a JDBC transaction boundary can be added later
+     * around the method body without refactoring business logic.
+     */
+    public Debt createDebtWithOpeningLoan(long clientId,
+                                          String debtDescription,
+                                          double interestRate,
+                                          LocalDate dueDate,
+                                          double principalAmount,
+                                          String openingTxDescription
+                                          ) throws DatabaseException {
+
+        validateAmount(principalAmount, "principal_amount");
+        String openingReferenceNumber = generateReference();
+
+        Debt shell = createDebtShell(clientId, debtDescription, interestRate, dueDate);
+
+        transactionService.recordLoan(
+                shell.getDebtId(),
+                principalAmount,
+                openingTxDescription
+        );
+
+        return getDebtWithTransactions(shell.getDebtId());
+    }
+
+    /**
+     * Previous createDebt API is now incompatible with ledger-first.
+     * Keep it temporarily for compile compatibility but route to the new use-case.
+     */
+    @Deprecated
+    public Debt createDebtWithPrincipal(long clientId, String description, double principalAmount,
+                           double interestRate, LocalDate dueDate) throws DatabaseException {
+        return createDebtWithOpeningLoan(
+                clientId,
+                description,
+                interestRate,
+                dueDate,
+                principalAmount,
+                "Opening principal"
+
+        );
+    }
+
+
     /**
      * Retrieves a debt by ID
      */
@@ -166,59 +260,55 @@ public class DebtService {
                 "Debt still has outstanding balance of $" + debt.getCurrentBalance()
             );
         }
-        
+
         debt.setStatus(DebtStatus.SETTLED);
-//        debtDAO.updateStatus(debtId, DebtStatus.SETTLED);
+        debtDAO.update(debt);
 
         logger.info("Debt settled: ID=" + debtId);
     }
-    
+
     /**
      * Marks a debt as overdue
      */
     public void markDebtAsOverdue(long debtId) throws DatabaseException {
         Debt debt = getDebt(debtId);
-        
+
         if (debt.getStatus() != DebtStatus.ACTIVE) {
             throw new InvalidOperationException(
                 "mark debt as overdue",
                 "Debt is not active (current status: " + debt.getStatus() + ")"
             );
         }
-        
-//        debt.setStatus(DebtStatus.OVERDUE);
-//        debtDAO.updateStatus(debtId, DebtStatus.OVERDUE);
-        
+
+        debt.setStatus(DebtStatus.OVERDUE);
+        debtDAO.update(debt);
+
         logger.info("Debt marked as overdue: ID=" + debtId);
     }
-    
+
     /**
      * Deletes a debt (only if no transactions exist)
      */
     public void deleteDebt(long debtId) throws DatabaseException {
-        // Verify debt exists
+        // Verify debt exists (will throw if not found)
         Debt debt = getDebt(debtId);
-        
+
         // Check for transactions
         int transactionCount = transactionDAO.getTransactionCount(debtId);
-        
+
         if (transactionCount > 0) {
             throw new InvalidOperationException(
                 "delete debt",
                 "Debt has " + transactionCount + " transaction(s). Cannot delete."
             );
         }
-        
-        // Delete debt
-        boolean deleted = debtDAO.exists(debtId);
-        
-        if (!deleted) {
-            logger.info("Debt deleted successfully: ID=" + debtId);
-        } else {
-            throw new DebtNotFoundException(debtId);
-        }
+
+        // Perform actual delete
+        debtDAO.delete(debtId);
+
+        logger.info("Debt deleted successfully: ID=" + debtId + ", Client=" + debt.getClientId());
     }
-    
+
     /**
      * Retrieves all debts
      */
@@ -342,5 +432,10 @@ public class DebtService {
             throw new InvalidInputException("interest_rate", 
                 "Interest rate cannot exceed 100% (enter as decimal, e.g., 0.05 for 5%)");
         }
+    }
+
+    public String generateReference() {
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd");
+        return LocalDate.now().format(formatter);
     }
 }

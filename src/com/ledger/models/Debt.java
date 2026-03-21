@@ -17,18 +17,35 @@ public class Debt {
     private DebtStatus status;
     private List<Transaction> transactions;
 
-    // Constructor
-    public Debt(long debtId, long clientId, String description, double principalAmount,
+
+
+    // Constructor (ledger-first)
+    public Debt(long debtId, long clientId, String description,
                 double interestRate, LocalDate startDate) {
         this.debtId = debtId;
         this.clientId = clientId;
         this.description = description;
-        this.principalAmount = principalAmount;
-        this.currentBalance = principalAmount;
+        this.currentBalance = 0.0;
         this.interestRate = interestRate;
         this.startDate = startDate;
         this.status = DebtStatus.ACTIVE;
         this.transactions = new ArrayList<>();
+    }
+
+    /**
+     * Compatibility constructor (deprecated):
+     * Principal is no longer part of the Debt model.
+     * Kept temporarily so existing DAO code can compile until migrated.
+     */
+    @Deprecated
+    public Debt(long debtId, long clientId, String description, double principalAmount,
+                double interestRate, LocalDate startDate) {
+        this(debtId, clientId, description, interestRate, startDate);
+        // principalAmount intentionally ignored (ledger-first invariant)
+    }
+
+    public Debt() {
+
     }
 
     // Business methods
@@ -73,7 +90,13 @@ public class Debt {
     public long getClientId() { return clientId; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
-    public double getPrincipalAmount() { return principalAmount; }
+    /**
+     * Compatibility getter (deprecated):
+     * PrincipalAmount has been removed; opening principal is the first LOAN transaction.
+     */
+    @Deprecated
+    public double getPrincipalAmount() { return 0.0; }
+
     public double getCurrentBalance() { return currentBalance; }
     public void setCurrentBalance(double currentBalance) { this.currentBalance = currentBalance; }
     public double getInterestRate() { return interestRate; }
@@ -85,6 +108,7 @@ public class Debt {
     public void setStatus(DebtStatus status) { this.status = status; }
     public List<Transaction> getTransactions() { return new ArrayList<>(transactions); }
     public void setTransactions(List<Transaction> transactions) { this.transactions = transactions; }
+
 
     @Override
     public String toString() {

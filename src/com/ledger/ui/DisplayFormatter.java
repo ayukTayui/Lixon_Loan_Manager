@@ -7,16 +7,16 @@ package com.ledger.ui;
 public class DisplayFormatter {
     
     /**
-     * Formats a debtor's information for display.
-     * @param debtor the debtor object to format (should not be null)
-     * @return formatted string representation of the debtor
-     * @throws IllegalArgumentException if debtor is null
+     * Formats a client's information for display.
+     * @param client the client object to format (should not be null)
+     * @return formatted string representation of the client
+     * @throws IllegalArgumentException if client is null
      */
-    public String formatDebtor(Object debtor) {
-        if (debtor == null) {
+    public String formatDebtor(Object client) {
+        if (client == null) {
             throw new IllegalArgumentException("Debtor cannot be null");
         }
-        // TODO: Implement debtor formatting
+        // TODO: Implement client formatting
         return "";
     }
     

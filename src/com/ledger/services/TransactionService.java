@@ -2,394 +2,537 @@ package com.ledger.services;
 
 import com.ledger.dao.DebtDAO;
 import com.ledger.dao.TransactionDAO;
+import com.ledger.database.DatabaseConnection;
+import com.ledger.enums.DebtStatus;
 import com.ledger.enums.TransactionType;
-import com.ledger.exceptions.*;
+import com.ledger.exceptions.DatabaseException;
+import com.ledger.exceptions.InvalidInputException;
+import com.ledger.exceptions.InvalidOperationException;
 import com.ledger.models.Debt;
 import com.ledger.models.Transaction;
+import com.ledger.ui.InputValidator;
 import com.ledger.utils.IdGenerator;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
-/**
- * Service class for managing transaction operations.
- * Contains business logic for recording payments, loans, and other transactions.
- */
 public class TransactionService {
     private static final Logger logger = Logger.getLogger(TransactionService.class.getName());
-    
+
     private final TransactionDAO transactionDAO;
     private final DebtDAO debtDAO;
-    
-    /**
-     * Constructor initializing DAO dependencies
-     */
+
+
+
     public TransactionService() {
-        this.transactionDAO = new TransactionDAO();
-        this.debtDAO = new DebtDAO();
+       this(new TransactionDAO(), new DebtDAO());
+
     }
-    
-    /**
-     * Constructor with dependency injection
-     */
     public TransactionService(TransactionDAO transactionDAO, DebtDAO debtDAO) {
+        if (transactionDAO == null || debtDAO == null) {
+            throw new IllegalArgumentException("Dependencies cannot be null");
+        }
         this.transactionDAO = transactionDAO;
         this.debtDAO = debtDAO;
     }
-    
-    /**
-     * Records a payment against a debt
-     */
-    public Transaction recordPayment(long debtId, double amount, String description, 
-                                    String referenceNumber) throws DatabaseException {
-        // Validate debt exists
+
+
+
+    public Transaction recordLoan(long debtId, double amount, String description)
+            throws DatabaseException {
         Debt debt = debtDAO.findById(debtId);
-        
-        // Validate amount
+
+        assertDebtAllowsBalanceIncrease(debt, "record loan");
         validateAmount(amount);
-        
-        // Check if payment exceeds debt balance
-        if (amount > debt.getCurrentBalance()) {
-            throw new InvalidOperationException(
-                "record payment",
-                String.format("Payment amount ($%.2f) exceeds debt balance ($%.2f)", 
-                            amount, debt.getCurrentBalance())
-            );
-        }
-        
-        // Calculate new balance
-        double newBalance = debt.getCurrentBalance() - amount;
-        
-        // Create transaction
-        Transaction transaction = createTransaction(
-            debtId,
-            TransactionType.PAYMENT,
-            amount,
-            description,
-            referenceNumber,
-            newBalance
-        );
-        
-        // Save transaction
-        transactionDAO.create(transaction);
-        
-        // Update debt balance
-        debtDAO.updateBalance(debtId, newBalance);
-        
-        logger.info(String.format("Payment recorded: Debt=%d, Amount=%.2f, New Balance=%.2f",
-                                debtId, amount, newBalance));
-        
-        return transaction;
-    }
-    
-    /**
-     * Disburses a new loan (adds to debt balance)
-     */
-    public Transaction disburseLoan(long debtId, double amount, String description, 
-                                   String referenceNumber) throws DatabaseException {
-        // Validate debt exists
-        Debt debt = debtDAO.findById(debtId);
-        
-        // Validate amount
-        validateAmount(amount);
-        
-        // Calculate new balance
+
+
         double newBalance = debt.getCurrentBalance() + amount;
-        
-        // Create transaction
+        String referenceNumber = generateReference();
+        description = TransactionType.LOAN.getDisplayName();
+
         Transaction transaction = createTransaction(
-            debtId,
-            TransactionType.LOAN,
-            amount,
-            description,
-            referenceNumber,
-            newBalance
+                debtId,
+                TransactionType.LOAN,
+                amount,
+                description,
+                referenceNumber,
+                newBalance
         );
-        
-        // Save transaction
-        transactionDAO.create(transaction);
-        
-        // Update debt balance
-        debtDAO.updateBalance(debtId, newBalance);
-        
-        logger.info(String.format("Loan disbursed: Debt=%d, Amount=%.2f, New Balance=%.2f",
-                                debtId, amount, newBalance));
-        
-        return transaction;
+
+        Connection conn = null;
+        try {
+            conn = DatabaseConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            transactionDAO.create(conn, transaction);
+            debtDAO.updateBalance(conn, debtId, newBalance);
+
+            conn.commit();
+            return transaction;
+
+        } catch (SQLException e) {
+            rollbackQuietly(conn);
+            throw new DatabaseException("Database error during record loan", e);
+        } catch (DatabaseException e) {
+            rollbackQuietly(conn);
+            throw e;
+        } finally {
+            closeQuietly(conn);
+        }
     }
-    
-    /**
-     * Records an interest charge
-     */
-    public Transaction recordInterest(long debtId, double amount, String description) 
+
+    public Transaction recordPayment(long debtId, double amount, String description)
             throws DatabaseException {
-        // Validate debt exists
         Debt debt = debtDAO.findById(debtId);
-        
-        // Validate amount
+
         validateAmount(amount);
-        
-        // Calculate new balance
+
+        double current = debt.getCurrentBalance();
+        if (amount > current) {
+            throw new com.ledger.exceptions.InvalidInputException(
+                    "amount",
+                    "Payment cannot exceed current balance (" + String.format("%.2f", current) + ")"
+            );
+        }
+
+        double newBalance = current - amount;
+        String referenceNumber = generateReference();
+
+        Transaction transaction = createTransaction(
+                debtId,
+                TransactionType.PAYMENT,
+                amount,
+                TransactionType.PAYMENT.getDisplayName(),
+                referenceNumber,
+                newBalance
+        );
+
+        Connection conn = null;
+        try {
+            conn = DatabaseConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            transactionDAO.create(conn, transaction);
+            debtDAO.updateBalance(conn, debtId, newBalance);
+
+            conn.commit();
+            return transaction;
+
+        } catch (SQLException e) {
+            rollbackQuietly(conn);
+            throw new DatabaseException("Database error during record payment", e);
+        } catch (DatabaseException e) {
+            rollbackQuietly(conn);
+            throw e;
+        } finally {
+            closeQuietly(conn);
+        }
+    }
+
+    public Transaction recordInterest(long debtId, double amount, String description) throws DatabaseException {
+        Debt debt = debtDAO.findById(debtId);
+
+        assertDebtAllowsBalanceIncrease(debt, "record interest");
+        validateAmount(amount);
+
         double newBalance = debt.getCurrentBalance() + amount;
-        
-        // Create transaction
+        String referenceNumber = generateReference();
+
         Transaction transaction = createTransaction(
-            debtId,
-            TransactionType.INTEREST,
-            amount,
-            description,
-            null,
-            newBalance
+                debtId,
+                TransactionType.INTEREST,
+                amount,
+                TransactionType.INTEREST.getDisplayName(),
+                referenceNumber,
+                newBalance
         );
-        
-        // Save transaction
-        transactionDAO.create(transaction);
-        
-        // Update debt balance
-        debtDAO.updateBalance(debtId, newBalance);
-        
-        logger.info(String.format("Interest recorded: Debt=%d, Amount=%.2f, New Balance=%.2f",
-                                debtId, amount, newBalance));
-        
-        return transaction;
-    }
-    
-    /**
-     * Records a balance adjustment
-     */
-    public Transaction recordAdjustment(long debtId, double amount, String description, 
-                                       boolean isIncrease) throws DatabaseException {
-        // Validate debt exists
-        Debt debt = debtDAO.findById(debtId);
-        
-        // Validate amount
-        validateAmount(Math.abs(amount));
-        
-        // Calculate new balance
-        double newBalance = isIncrease ? 
-            debt.getCurrentBalance() + amount : 
-            debt.getCurrentBalance() - amount;
-        
-        if (newBalance < 0) {
-            throw new InvalidOperationException(
-                "record adjustment",
-                "Adjustment would result in negative balance"
-            );
-        }
-        
-        // Create transaction
-        Transaction transaction = createTransaction(
-            debtId,
-            TransactionType.ADJUSTMENT,
-            amount,
-            description,
-            null,
-            newBalance
-        );
-        
-        // Save transaction
-        transactionDAO.create(transaction);
-        
-        // Update debt balance
-        debtDAO.updateBalance(debtId, newBalance);
-        
-        logger.info(String.format("Adjustment recorded: Debt=%d, Amount=%.2f, New Balance=%.2f",
-                                debtId, amount, newBalance));
-        
-        return transaction;
-    }
-    
-    /**
-     * Retrieves a transaction by ID
-     */
-    public Transaction getTransaction(long transactionId) throws DatabaseException {
-        return transactionDAO.findById(transactionId)
-                .orElseThrow(() -> new TransactionNotFoundException(transactionId));
-    }
-    
-    /**
-     * Retrieves all transactions
-     */
-    public List<Transaction> getAllTransactions() throws DatabaseException {
-        List<Transaction> transactions = transactionDAO.findAll();
-        logger.info("Retrieved " + transactions.size() + " transactions");
-        return transactions;
-    }
-    
-    /**
-     * Retrieves all transactions for a specific debt
-     */
-    public List<Transaction> getDebtTransactions(long debtId) throws DatabaseException {
-        // Verify debt exists
-        if (!debtDAO.exists(debtId)) {
-            throw new DebtNotFoundException(debtId);
-        }
-        
-        List<Transaction> transactions = transactionDAO.findByDebtId(debtId);
-        logger.info("Found " + transactions.size() + " transactions for debt: " + debtId);
-        return transactions;
-    }
-    
-    /**
-     * Retrieves transactions by type
-     */
-    public List<Transaction> getTransactionsByType(TransactionType type) throws DatabaseException {
-        if (type == null) {
-            throw new InvalidInputException("Transaction type cannot be null");
-        }
-        
-        return transactionDAO.findByType(type);
-    }
-    
-    /**
-     * Retrieves transactions within a date range
-     */
-    public List<Transaction> getTransactionsByDateRange(LocalDateTime startDate, LocalDateTime endDate) 
-            throws DatabaseException {
-        if (startDate == null || endDate == null) {
-            throw new InvalidInputException("Date range cannot be null");
-        }
-        
-        if (startDate.isAfter(endDate)) {
-            throw new InvalidInputException("Start date must be before or equal to end date");
-        }
-        
-        return transactionDAO.findByDateRange(startDate, endDate);
-    }
-    
-    /**
-     * Updates transaction description and reference
-     */
-    public void updateTransaction(long transactionId, String description, String referenceNumber) 
-            throws DatabaseException {
-        Transaction transaction = getTransaction(transactionId);
-        
-        if (description != null && !description.trim().isEmpty()) {
-            transaction.setDescription(description);
-        }
-        
-        if (referenceNumber != null && !referenceNumber.trim().isEmpty()) {
-            transaction.setReferenceNumber(referenceNumber);
-        }
-        
-        transactionDAO.update(transaction);
-        
-        logger.info("Transaction updated: ID=" + transactionId);
-    }
-    
-    /**
-     * Deletes a transaction and recalculates debt balance
-     * WARNING: This is a dangerous operation and should be restricted
-     */
-    public void deleteTransaction(long transactionId) throws DatabaseException {
-        Transaction transaction = getTransaction(transactionId);
-        long debtId = transaction.getDebtId();
-        
-        // Get debt
-        Debt debt = debtDAO.findById(debtId);
-        
-        // Calculate balance adjustment
-        double balanceAdjustment = 0;
-        if (transaction.getType().increasesBalance()) {
-            balanceAdjustment = -transaction.getAmount(); // Remove from balance
-        } else {
-            balanceAdjustment = transaction.getAmount(); // Add back to balance
-        }
-        
-        double newBalance = debt.getCurrentBalance() + balanceAdjustment;
-        
-        if (newBalance < 0) {
-            throw new InvalidOperationException(
-                "delete transaction",
-                "Deletion would result in negative debt balance"
-            );
-        }
-        
-        // Delete transaction
-        boolean deleted = transactionDAO.delete(transactionId);
-        
-        if (deleted) {
-            // Update debt balance
-            debtDAO.updateBalance(debtId, newBalance);
-            
-            logger.warning("Transaction deleted: ID=" + transactionId + 
-                         ", Debt balance adjusted to: " + newBalance);
-        } else {
-            throw new TransactionNotFoundException(transactionId);
+
+        Connection conn = null;
+        try {
+            conn = DatabaseConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            transactionDAO.create(conn, transaction);
+            debtDAO.updateBalance(conn, debtId, newBalance);
+
+            conn.commit();
+
+            logger.info(String.format("Interest recorded: Debt=%d, Amount=%.2f, New Balance=%.2f",
+                    debtId, amount, newBalance));
+
+            return transaction;
+
+        } catch (SQLException e) {
+            rollbackQuietly(conn);
+            throw new DatabaseException("Database error during record interest", e);
+        } catch (DatabaseException e) {
+            rollbackQuietly(conn);
+            throw e;
+        } finally {
+            closeQuietly(conn);
         }
     }
-    
-    /**
-     * Gets total amount for a specific transaction type and debt
-     */
-    public double getTotalAmountByType(long debtId, TransactionType type) throws DatabaseException {
-        return transactionDAO.getTotalAmountByType(debtId, type);
-    }
-    
-    /**
-     * Gets transaction count for a debt
-     */
-    public int getTransactionCount(long debtId) throws DatabaseException {
-        return transactionDAO.getTransactionCount(debtId);
-    }
-    
-    /**
-     * Calculates total payments made on a debt
-     */
-    public double getTotalPayments(long debtId) throws DatabaseException {
-        return getTotalAmountByType(debtId, TransactionType.PAYMENT);
-    }
-    
-    /**
-     * Calculates total loans disbursed for a debt
-     */
-    public double getTotalLoans(long debtId) throws DatabaseException {
-        return getTotalAmountByType(debtId, TransactionType.LOAN);
-    }
-    
-    /**
-     * Calculates total interest charged on a debt
-     */
-    public double getTotalInterest(long debtId) throws DatabaseException {
-        return getTotalAmountByType(debtId, TransactionType.INTEREST);
-    }
-    
-    // ========== Helper Methods ==========
-    
-    /**
-     * Creates a transaction object with generated ID
-     */
-    private Transaction createTransaction(long debtId, TransactionType type, double amount, 
-                                        String description, String referenceNumber, 
-                                        double balanceAfter) {
+
+    private Transaction createTransaction(long debtId,
+                                          TransactionType type,
+                                          double amount,
+                                          String description,
+                                          String referenceNumber,
+                                          double balanceAfter) {
         long transactionId = IdGenerator.generateTransactionId();
-        
+
         Transaction transaction = new Transaction(
-            transactionId,
-            debtId,
-            type,
-            amount,
-            LocalDateTime.now()
+                transactionId,
+                debtId,
+                type,
+                amount,
+                LocalDateTime.now()
         );
-        
+
         transaction.setDescription(description);
         transaction.setReferenceNumber(referenceNumber);
         transaction.setBalanceAfter(balanceAfter);
-        
+
         return transaction;
     }
-    
+
     /**
-     * Validates transaction amount
+     * Centralized implementation for any transaction that changes a debt balance.
+     * This removes duplicated connection/commit/rollback logic.
      */
+    private Transaction recordBalanceChangingTransaction(long debtId,
+                                                         TransactionType type,
+                                                         double amount,
+                                                         String description,
+                                                         String referenceNumber)
+            throws DatabaseException {
+        Debt debt = debtDAO.findById(debtId);
+
+        double newBalance = computeNewBalance(debt.getCurrentBalance(), type, amount);
+
+        Transaction transaction = createTransaction(
+                debtId,
+                type,
+                amount,
+                description,
+                referenceNumber,
+                newBalance
+        );
+
+        Connection conn = null;
+        try {
+            conn = DatabaseConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            transactionDAO.create(conn, transaction);
+            debtDAO.updateBalance(conn, debtId, newBalance);
+
+            conn.commit();
+
+            logger.info(String.format("%s recorded: Debt=%d, Amount=%.2f, New Balance=%.2f",
+                    type.name(), debtId, amount, newBalance));
+
+            return transaction;
+
+        } catch (SQLException e) {
+            rollbackQuietly(conn);
+            throw new DatabaseException("Database error during record " + type.name().toLowerCase(), e);
+        } catch (DatabaseException e) {
+            rollbackQuietly(conn);
+            throw e;
+        } finally {
+            closeQuietly(conn);
+        }
+    }
+
+    /**
+     * SAFE delete:
+     * - Soft-deletes the transaction for audit purposes.
+     * - Adjusts debt balance by reversing the effect.
+     * - Restriction: only allowed if this is the latest transaction for that debt,
+     *   otherwise your balance history becomes inconsistent.
+     */
+    public void deleteTransaction(long transactionId, String reason) throws DatabaseException {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new InvalidInputException("reason", "Delete reason cannot be empty");
+        }
+
+        Transaction tx = transactionDAO.findById(transactionId);
+        long debtId = tx.getDebtId();
+
+        // Verify latest transaction rule (safe behavior).
+        Transaction latest = getLatestNonDeletedTransactionForDebt(debtId);
+        if (latest == null) {
+            throw new InvalidOperationException("delete transaction", "Debt has no transactions to delete");
+        }
+        if (latest.getTransactionId() != transactionId) {
+            throw new InvalidOperationException(
+                    "delete transaction",
+                    "Only the latest transaction can be safely deleted to keep balances consistent"
+            );
+        }
+
+        Debt debt = debtDAO.findById(debtId);
+        double newBalance = computeBalanceAfterDeleting(debt.getCurrentBalance(), tx);
+
+        Connection conn = null;
+        try {
+            conn = DatabaseConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            transactionDAO.softDelete(transactionId, reason);
+            debtDAO.updateBalance(conn, debtId, newBalance);
+
+            conn.commit();
+
+            logger.info(String.format("Transaction soft-deleted: Tx=%d, Debt=%d, New Balance=%.2f, Reason=%s",
+                    transactionId, debtId, newBalance, reason));
+
+        } catch (SQLException e) {
+            rollbackQuietly(conn);
+            throw new DatabaseException("Database error during delete transaction", e);
+        } catch (DatabaseException e) {
+            rollbackQuietly(conn);
+            throw e;
+        } finally {
+            closeQuietly(conn);
+        }
+    }
+
+    /**
+     * DANGEROUS delete:
+     * - Can delete ANY transaction (not just the latest).
+     * - Recomputes the debt balance from remaining transactions to restore consistency.
+     * - Optionally hard-deletes the row.
+     *
+     * WARNING: this changes historical accounting; keep it admin-only.
+     */
+    public void deleteTransactionDangerous(long transactionId, boolean hardDelete, String reason)
+            throws DatabaseException {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new InvalidInputException("reason", "Delete reason cannot be empty");
+        }
+
+        Transaction tx = transactionDAO.findById(transactionId);
+        long debtId = tx.getDebtId();
+
+        Debt debt = debtDAO.findById(debtId);
+
+        List<Transaction> transactions = transactionDAO.findByDebtId(debtId);
+        double recomputedBalance = recomputeBalanceExcludingTransaction(debt, transactions, transactionId);
+
+        Connection conn = null;
+        try {
+            conn = DatabaseConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            if (hardDelete) {
+                hardDeleteTransactionRow(conn, transactionId);
+            } else {
+                // still “dangerous” because it allows deleting non-latest, but keeps an audit trail
+                transactionDAO.softDelete(transactionId, "DANGEROUS: " + reason);
+            }
+
+            debtDAO.updateBalance(conn, debtId, recomputedBalance);
+
+            conn.commit();
+
+            logger.warning(String.format(
+                    "DANGEROUS delete executed: Tx=%d, Debt=%d, HardDelete=%s, Recomputed Balance=%.2f, Reason=%s",
+                    transactionId, debtId, hardDelete, recomputedBalance, reason
+            ));
+
+        } catch (SQLException e) {
+            rollbackQuietly(conn);
+            throw new DatabaseException("Database error during dangerous delete transaction", e);
+        } catch (DatabaseException e) {
+            rollbackQuietly(conn);
+            throw e;
+        } finally {
+            closeQuietly(conn);
+        }
+    }
+
+    private double recomputeBalanceExcludingTransaction(Debt debt,
+                                                        List<Transaction> transactions,
+                                                        long excludedTransactionId) {
+        // Ledger-first invariant:
+        // Debt starts at 0.00; balance is derived from transactions only.
+        double balance = 0.0;
+
+        List<Transaction> ordered = transactions.stream()
+                .filter(t -> t.getTransactionId() != excludedTransactionId)
+                .sorted(Comparator.comparing(Transaction::getTransactionDate)
+                        .thenComparing(Transaction::getTransactionId))
+                .collect(Collectors.toList());
+
+        for (Transaction t : ordered) {
+            if (t.getType().increasesBalance()) {
+                balance += t.getAmount();
+            } else {
+                balance -= t.getAmount();
+            }
+        }
+
+        return balance;
+    }
+
+    /* HELPER METHODS */
+
+    public String generateReference() {
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd");
+        return LocalDate.now().format(formatter);
+    }
+
     private void validateAmount(double amount) {
         if (amount <= 0) {
             throw new InvalidInputException("amount", "Amount must be greater than zero");
         }
-        
-        if (amount > 1_000_000_000) { // 1 billion limit
+        if (amount > 1_000_000_000) {
             throw new InvalidInputException("amount", "Amount exceeds maximum allowed value");
         }
     }
+
+    private double computeNewBalance(double currentBalance, TransactionType type, double amount) {
+        if (type.increasesBalance()) {
+            return currentBalance + amount;
+        }
+        return currentBalance - amount;
+    }
+
+    private double computeBalanceAfterDeleting(double currentBalance, Transaction txToDelete) {
+        // Reverse the effect:
+        // - If tx increased balance, deleting it should decrease balance by amount.
+        // - If tx decreased balance (PAYMENT), deleting it should increase balance by amount.
+        if (txToDelete.getType().increasesBalance()) {
+            return currentBalance - txToDelete.getAmount();
+        }
+        return currentBalance + txToDelete.getAmount();
+    }
+
+    private Transaction getLatestNonDeletedTransactionForDebt(long debtId) throws DatabaseException {
+        List<Transaction> transactions = transactionDAO.findByDebtId(debtId);
+        if (transactions == null || transactions.isEmpty()) {
+            return null;
+        }
+        return transactions.stream()
+                .max(Comparator.comparing(Transaction::getTransactionDate)
+                        .thenComparing(Transaction::getTransactionId))
+                .orElse(null);
+    }
+
+
+    private void hardDeleteTransactionRow(Connection conn, long transactionId) throws DatabaseException {
+        String sql = "DELETE FROM transactions WHERE transaction_id = ?";
+        PreparedStatement pstmt = null;
+        try {
+            pstmt = conn.prepareStatement(sql);
+            pstmt.setLong(1, transactionId);
+
+            int rows = pstmt.executeUpdate();
+            if (rows == 0) {
+                throw new InvalidOperationException("hard delete transaction", "Transaction not found: " + transactionId);
+            }
+        } catch (SQLException e) {
+            throw new DatabaseException("Database error during hard delete transaction", e);
+        } finally {
+            try {
+                if (pstmt != null) pstmt.close();
+            } catch (SQLException ignored) {
+                // ignore
+            }
+        }
+    }
+
+
+
+    private void assertDebtAllowsBalanceIncrease(Debt debt, String operation) {
+        if (debt.getStatus() == DebtStatus.SETTLED || debt.getCurrentBalance() < 0 ) {
+            throw new InvalidOperationException(
+                    operation,
+                    "Cannot increase balance: debt is settled (or has no outstanding balance)"
+            );
+        }
+    }
+
+
+    private void rollbackQuietly(Connection conn) {
+        if (conn == null) return;
+        try {
+            conn.rollback();
+        } catch (SQLException ignored) {
+            // ignore rollback errors
+        }
+    }
+
+    private void closeQuietly(Connection conn) {
+        if (conn == null) return;
+        try {
+            conn.setAutoCommit(true);
+        } catch (SQLException ignored) {
+            // ignore
+        }
+        try {
+            conn.close();
+        } catch (SQLException ignored) {
+            // ignore
+        }
+    }
+
+    /**
+     private double recomputeBalanceExcludingTransaction(Debt debt,
+     List<Transaction> transactions,
+     long excludedTransactionId) {
+     // Start from the principal amount as the base.
+     double balance = debt.getPrincipalAmount();
+
+     transactions.stream()
+     .filter(t -> t.getTransactionId() != excludedTransactionId)
+     .sorted(Comparator.comparing(Transaction::getTransactionDate)
+     .thenComparing(Transaction::getTransactionId))
+     .forEach(t -> {
+     if (t.getType().increasesBalance()) {
+     // Loan / Interest
+     // (ADJUSTMENT behavior depends on your business rules; using enum flag here)
+     // ...
+     // NOTE: lambda uses captured variable; in Java we'd need a mutable holder.
+     }
+     });
+
+     // Java needs a mutable holder; use a loop for clarity.
+     balance = debt.getPrincipalAmount();
+     transactions.stream()
+     .filter(t -> t.getTransactionId() != excludedTransactionId)
+     .sorted(Comparator.comparing(Transaction::getTransactionDate)
+     .thenComparing(Transaction::getTransactionId))
+     .forEachOrdered(t -> {
+     // no-op; recompute in loop below
+     });
+
+     balance = debt.getPrincipalAmount();
+     List<Transaction> ordered = transactions.stream()
+     .filter(t -> t.getTransactionId() != excludedTransactionId)
+     .sorted(Comparator.comparing(Transaction::getTransactionDate)
+     .thenComparing(Transaction::getTransactionId)).collect(Collectors.toList());
+
+     for (Transaction t : ordered) {
+     if (t.getType().increasesBalance()) {
+     balance += t.getAmount();
+     } else {
+     balance -= t.getAmount();
+     }
+     }
+
+     return balance;
+     }
+
+     **/
 }
